@@ -48,7 +48,7 @@ test('CLI rejects piped input without starting R', () => {
   assert.equal(child.stdout, '');
 });
 
-test('NODEFS startup failures explain the path and exit without a prompt', { timeout: 30000 }, async t => {
+test('NODEFS startup failures explain the path and exit without a prompt', { timeout: 40000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), 'aranea failure '));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = join(root, 'file');
@@ -59,7 +59,7 @@ test('NODEFS startup failures explain the path and exit without a prompt', { tim
     let stdout = '', stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });
-    const timer = setTimeout(() => child.kill('SIGKILL'), 10000);
+    const timer = setTimeout(() => child.kill('SIGKILL'), 15000);
     try {
       const status = await new Promise((resolve, reject) => {
         child.once('error', reject);

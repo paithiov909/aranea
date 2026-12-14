@@ -24,7 +24,9 @@ test('tarball installs without development dependencies and runs through npx', {
   writeFileSync(join(consumer, 'package.json'), '{"private":true}');
   run('npm', ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', join(root, pack.filename)], consumer, 120000);
   assert.equal(existsSync(join(consumer, 'node_modules', 'typescript')), false);
-  assert.equal(existsSync(join(consumer, 'node_modules', 'aranea', 'src')), false);
+  const installed = join(consumer, 'node_modules', pack.name);
+  assert.ok(existsSync(join(installed, 'dist', 'cli.js')));
+  assert.equal(existsSync(join(installed, 'src')), false);
   assert.equal(run('npx', ['--no-install', 'aranea', '-e', 'print("hello!")']), '[1] "hello!"\n');
   writeFileSync(join(consumer, 'script.R'), '6*7');
   assert.equal(run('npx', ['--no-install', 'aranea', 'script.R']), '[1] 42\n');

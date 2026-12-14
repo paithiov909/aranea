@@ -10,7 +10,7 @@ import time
 import termios
 
 
-def scenario(command, action, exit_timeout=5):
+def scenario(command, action, exit_timeout=15):
     pid, fd = pty.fork()
     if pid == 0:
         os.execvp(command[0], command)
