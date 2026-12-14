@@ -171,33 +171,80 @@ test('shutdown drains accepted evaluations and waits for R closure before replyi
   }
 });
 
+for (const closeFirst of [true, false]) {
+  test(`eval replies before EOF when R closes ${closeFirst ? 'before' : 'after'} evaluation settles`, { timeout: 5000 }, async t => {
+    workspace(t);
+    let emit;
+    t.mock.method(WebRSession.prototype, 'start', async callback => { emit = callback; });
+    t.mock.method(WebRSession.prototype, 'quit', async () => {});
+    t.mock.method(WebRSession.prototype, 'evaluateScript', async () => {
+      const close = () => {
+        emit({ type: 'stdout', text: 'last' });
+        emit({ type: 'closed', code: 7 });
+      };
+      if (closeFirst) {
+        close();
+        return new Promise(() => {});
+      }
+      setImmediate(close);
+      return 'exited';
+    });
+    const running = runServer();
+    await new Promise(resolve => setImmediate(resolve));
+    const socket = createConnection(socketPath());
+    socket.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eval', params: { code: 'q()' } }) + '\n');
+    let buffer = '';
+    for await (const chunk of socket) buffer += chunk;
+    await running;
+    assert.deepEqual(buffer.trim().split('\n').map(line => JSON.parse(line)), [
+      { jsonrpc: '2.0', method: 'stdout', params: { text: 'last\n' } },
+      { jsonrpc: '2.0', id: 1, result: { status: 'exited', exitCode: 7 } },
+    ]);
+  });
+}
+
+async function startServer(t) {
+  const child = spawn(process.execPath, [cli, 'serve']);
+  const exited = once(child, 'close');
+  t.after(async () => { if (child.exitCode === null) child.kill('SIGKILL'); await exited; });
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  await new Promise((resolve, reject) => {
+    let output = '';
+    child.stdout.on('data', chunk => {
+      output += chunk;
+      if (output.includes('server ready')) resolve();
+    });
+    child.once('error', reject);
+    child.once('close', code => reject(new Error(`Server exited ${code}: ${stderr}`)));
+  });
+  return { exited };
+}
+
+for (const [quit, expected] of [['q()', 0], ['q(save="no", status=7)', 7]]) {
+  test(`eval forwards .Last output and exit status for ${quit}`, { timeout: 30000 }, async t => {
+    workspace(t);
+    const { exited } = await startServer(t);
+    const code = `.Last <- function() { print(42); message("bye") }; ${quit}`;
+    const result = await execute(process.execPath, [cli, 'eval', code], { timeout: 10000 })
+      .then(output => ({ ...output, code: 0 }), error => error);
+    assert.equal(result.code, expected, result.stderr);
+    assert.equal(result.stdout, '[1] 42\n');
+    assert.equal(result.stderr, 'bye\n');
+    assert.equal((await exited)[0], 0);
+  });
+}
+
 test('real shutdown waits for .Last and permits immediate server restart', { timeout: 30000 }, async t => {
   workspace(t);
-  const start = async () => {
-    const child = spawn(process.execPath, [cli, 'serve']);
-    const exited = once(child, 'close');
-    t.after(async () => { if (child.exitCode === null) child.kill('SIGKILL'); await exited; });
-    let stderr = '';
-    child.stderr.on('data', chunk => { stderr += chunk; });
-    await new Promise((resolve, reject) => {
-      let output = '';
-      child.stdout.on('data', chunk => {
-        output += chunk;
-        if (output.includes('server ready')) resolve();
-      });
-      child.once('error', reject);
-      child.once('close', code => reject(new Error(`Server exited ${code}: ${stderr}`)));
-    });
-    return { exited };
-  };
-  const { exited: firstExit } = await start();
+  const { exited: firstExit } = await startServer(t);
   const help = await execute(process.execPath, [cli, 'eval', 'help(mean)'], { timeout: 10000 });
   assert.match(help.stdout, /Arithmetic Mean/);
   assert.equal(help.stderr, '');
   await execute(process.execPath, [cli, 'eval', '.Last <- function() { Sys.sleep(0.3); writeLines("done", "last-finished") }'], { timeout: 10000 });
   await execute(process.execPath, [cli, 'shutdown'], { timeout: 10000 });
   assert.equal(readFileSync('last-finished', 'utf8'), 'done\n');
-  const { exited: secondExit } = await start();
+  const { exited: secondExit } = await startServer(t);
   assert.equal((await firstExit)[0], 0);
   await execute(process.execPath, [cli, 'shutdown'], { timeout: 10000 });
   assert.equal((await secondExit)[0], 0);
