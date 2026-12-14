@@ -2,8 +2,6 @@
 
 A small R console and script runner powered by [WebR](https://github.com/r-wasm/webr/) and Node.js.
 
-aranea lets you run R without installing a system R distribution. It is primarily intended for terminal-based environments such as GitHub Codespaces.
-
 ## Getting started
 
 Requires Node.js 20 or later.
@@ -125,27 +123,6 @@ aranea -- -script.R
 
 aranea is not intended to be a fully compatible replacement for `Rscript`. In particular, script arguments, `commandArgs()` compatibility, multiple `-e` expressions, and interactive stdin input are not currently supported.
 
-## Experimental VS Code integration
-
-aranea can be used as the R terminal for the [VS Code R extension](https://marketplace.visualstudio.com/items?itemName=REditorSupport.r).
-
-For example, in GitHub Codespaces you can add the following to `.vscode/settings.json`:
-
-```json
-{
-  "r.rterm.linux": "/home/codespace/nvm/current/bin/aranea",
-  "r.rterm.option": [],
-  "r.lsp.enabled": false,
-  "r.lsp.promptToInstall": false
-}
-```
-
-With this setup, code can be sent to the aranea console with Ctrl+Enter. The exact path to aranea depends on how Node.js and npm are installed.
-
-This integration is limited and experimental. Features that expect a native R installation or tighter integration with the R extension may not work. In particular, Run Source (Ctrl+Shift+S) is not currently supported.
-
-This behavior depends on the current implementation of the VS Code R extension and is not part of aranea's stable interface.
-
 ## Limitations
 
 * Currently supports Linux only.
@@ -154,7 +131,3 @@ This behavior depends on the current implementation of the VS Code R extension a
 * Output is line-oriented and may differ slightly from a native R terminal in some edge cases.
 * Pager, viewer, canvas, and similar WebR requests are not supported.
 * R exit codes are not currently propagated correctly through `aranea eval`. For example, `aranea eval 'q(status=7)'` currently exits with status `1`. See [issue #3](https://github.com/paithiov909/aranea/issues/3).
-
-## Development
-
-Architecture notes, development details, and verification instructions are available in [DEVELOPMENT.md](DEVELOPMENT.md).
