@@ -129,5 +129,6 @@ aranea is not intended to be a fully compatible replacement for `Rscript`. In pa
 * aranea does not currently provide completion, plot display, a full-screen interface, or persistent command history.
 * Installed R packages are not persisted automatically; install them into a host-mounted directory if you want to reuse them.
 * Output is line-oriented and may differ slightly from a native R terminal in some edge cases.
-* Pager, viewer, canvas, and similar WebR requests are not supported.
+* Pager requests such as `?mean`, `help()`, `page()` and `file.show()` print plain text to stdout without interactive paging. The pager only deletes files in WebR’s virtual `/tmp` when requested.
+* Viewer, canvas, and similar WebR requests are not supported.
 * R exit codes are not currently propagated correctly through `aranea eval`. For example, `aranea eval 'q(status=7)'` currently exits with status `1`. See [issue #3](https://github.com/paithiov909/aranea/issues/3).

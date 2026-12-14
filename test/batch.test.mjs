@@ -116,3 +116,24 @@ for (const [signal, status] of [['SIGINT', 130], ['SIGTERM', 143]]) {
     }
   });
 }
+
+test('pager orders output and removes only temporary files', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aranea-pager-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const name = "user's 日本語.txt";
+  writeFileSync(join(root, name), 'workspace\n');
+  const result = run(['-e', `
+    f <- tempfile()
+    writeLines("temporary", f)
+    file.show(f)
+    cat("before")
+    file.show(c(f, "${name}"), header=c("first", "user's page"), delete.file=TRUE)
+    stopifnot(!file.exists(f))
+    file.show("missing")
+    cat("after")
+  `], root);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "temporary\nbefore\nfirst\ntemporary\nuser's page\nworkspace\nafter\n");
+  assert.match(result.stderr, /pager: cannot read missing/);
+  assert.equal(readFileSync(join(root, name), 'utf8'), 'workspace\n');
+});

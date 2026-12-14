@@ -191,6 +191,9 @@ test('real shutdown waits for .Last and permits immediate server restart', { tim
     return { exited };
   };
   const { exited: firstExit } = await start();
+  const help = await execute(process.execPath, [cli, 'eval', 'help(mean)'], { timeout: 10000 });
+  assert.match(help.stdout, /Arithmetic Mean/);
+  assert.equal(help.stderr, '');
   await execute(process.execPath, [cli, 'eval', '.Last <- function() { Sys.sleep(0.3); writeLines("done", "last-finished") }'], { timeout: 10000 });
   await execute(process.execPath, [cli, 'shutdown'], { timeout: 10000 });
   assert.equal(readFileSync('last-finished', 'utf8'), 'done\n');

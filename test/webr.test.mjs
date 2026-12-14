@@ -39,6 +39,10 @@ test('real WebR REPL: input, errors, interrupts and R shutdown', { timeout: 3000
     assert.equal(events.some(e => e.type === 'error'), false);
     return events.filter(e => e.type === 'stdout' || e.type === 'stderr').map(e => e.text).join('\n');
   };
+  const help = await line('?mean');
+  assert.match(help, /Arithmetic Mean/);
+  assert.doesNotMatch(help, /\x08|unsupported WebR output/);
+  assert.match(await line('page(mean)'), /UseMethod\("mean"\)/);
   assert.match(await line('getwd()'), /"\/workspace"/);
   assert.match(await line('source("計算 script.R"); answer'), /\[1\] 42/);
   assert.match(await line('d <- read.csv("入力 data.csv"); sum(d$value)'), /\[1\] 30/);

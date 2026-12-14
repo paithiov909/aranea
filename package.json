@@ -1,6 +1,6 @@
 {
   "name": "@paithiov909/aranea",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "An R console and script runner powered by WebR, running entirely on Node.js.",
   "author": "paithiov909",
   "type": "module",

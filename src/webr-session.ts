@@ -80,6 +80,29 @@ export class WebRSession {
         const prompt = Module.webr.setPrompt;
         Module.webr.setPrompt = text => { flush(); prompt(text); };
         const channel = Module.webr.channel;
+        // Read synchronously before R can change the file or exit. A host-side
+        // FS request would have to wait for the current evaluation to finish.
+        const write = channel.write.bind(channel);
+        channel.write = message => {
+          if (message.type !== 'pager') return write(message);
+          flush();
+          const { path, header, deleteFile } = message.data;
+          const fs = Module.FS;
+          let action = 'read';
+          try {
+            const body = new TextDecoder().decode(fs.readFile(path));
+            write({ type: 'aranea-page', data: { header, body } });
+            if (!deleteFile) return;
+            action = 'delete';
+            const file = fs.lookupPath(path);
+            if (file.node.mount === fs.root.mount && file.path.startsWith('/tmp/')) {
+              fs.unlink(path);
+            }
+          } catch (error) {
+            const reason = error.message || error.errno || error;
+            write({ type: 'stderr', data: 'aranea: pager: cannot ' + action + ' ' + path + ' (' + reason + ')' });
+          }
+        };
         const read = channel.read.bind(channel);
         channel.read = () => {
           let message = read();
@@ -98,7 +121,19 @@ export class WebRSession {
           }
         }, 25);
       })();
-    `)})`);
+    `)})
+    # WebR 0.6.1's pager_install interpolates unescaped strings and only sends
+    # the first file. Encode each string before crossing the JS bridge.
+    options(pager = function(files, header, title, delete.file) {
+      js <- function(x) sprintf("decodeURIComponent('%s')", utils::URLencode(enc2utf8(x), reserved = TRUE, repeated = TRUE))
+      header <- rep_len(header, length(files))
+      for (i in seq_along(files)) {
+        webr::eval_js(sprintf(
+          "Module.webr.channel.write({type:'pager',data:{path:%s,header:%s,title:%s,deleteFile:%s}})",
+          js(files[i]), js(header[i]), js(title), if (delete.file) "true" else "false"))
+      }
+      invisible(NULL)
+    })`);
   }
 
   private async consume(emit: (event: WebRSessionEvent) => void): Promise<void> {
@@ -107,6 +142,14 @@ export class WebRSession {
       for await (const message of this.runtime!.stream()) {
         if (this.closed) break;
         switch (message.type) {
+          case 'aranea-page': {
+            const { header, body } = message.data as { header: string; body: string };
+            if (header) emit({ type: 'stdout', text: header });
+            // R uses overstrikes for underlining and bold text.
+            const text = body.replace(/.\x08/gu, '').replace(/\r\n/g, '\n').replace(/\n$/, '');
+            if (body) emit({ type: 'stdout', text });
+            break;
+          }
           case 'aranea-output-drained':
             this.outputDrained?.();
             this.outputDrained = undefined;
