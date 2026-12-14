@@ -89,7 +89,9 @@ aranea eval 'x + 2'
 
 Because the same WebR session is reused, objects in `.GlobalEnv` remain available between evaluations.
 
-Stop the server with:
+Calling `q()` or `quit()` in an evaluation stops the server. The client prints any output from `.Last` and exits with R's status. For example, `aranea eval 'q()'` exits with status `0`, and `aranea eval 'q(save="no", status=7)'` exits with status `7`.
+
+You can also stop the server with:
 
 ```sh
 aranea shutdown
@@ -131,4 +133,3 @@ aranea is not intended to be a fully compatible replacement for `Rscript`. In pa
 * Output is line-oriented and may differ slightly from a native R terminal in some edge cases.
 * Pager requests such as `?mean`, `help()`, `page()` and `file.show()` print plain text to stdout without interactive paging. The pager only deletes files in WebR’s virtual `/tmp` when requested.
 * Viewer, canvas, and similar WebR requests are not supported.
-* R exit codes are not currently propagated correctly through `aranea eval`. For example, `aranea eval 'q(status=7)'` currently exits with status `1`. See [issue #3](https://github.com/paithiov909/aranea/issues/3).

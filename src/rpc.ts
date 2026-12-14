@@ -27,6 +27,8 @@ export async function runServer(): Promise<number> {
   const shutdownRequests = new Map<Socket, Request['id'][]>();
   let queue: Promise<void> = Promise.resolve();
   let cleanupPromise: Promise<void> | undefined;
+  let finishActiveEval: (() => void) | undefined;
+  let exitCode: number | undefined;
   let markSessionClosed!: () => void;
   const sessionClosed = new Promise<void>(resolve => { markSessionClosed = resolve; });
   const cleanup = (): Promise<void> => {
@@ -68,7 +70,32 @@ export async function runServer(): Promise<number> {
     if (req.method === 'eval') {
       if (shutting) { send(socket, error(req.id, -32000, 'Server is shutting down')); return; }
       if (!req.params || typeof (req.params as {code?: unknown}).code !== 'string') { send(socket, error(req.id, -32602, 'Invalid params')); return; }
-      const task = queue.then(async () => { active = v => send(socket, v); try { const status = await session.evaluateScript((req.params as {code:string}).code); send(socket, response(req.id, { status })); if (status === 'exited') void cleanup(); } finally { active = undefined; } });
+      const code = (req.params as { code: string }).code;
+      const task = queue.then(async () => {
+        if (exitCode !== undefined) {
+          send(socket, error(req.id, -32000, 'R session has exited'));
+          return;
+        }
+        active = v => send(socket, v);
+        try {
+          // WebR can close before evaluateScript settles. Keep only the current
+          // waiter so completed requests aren't retained for the session lifetime.
+          const closed = new Promise<'exited'>(resolve => {
+            finishActiveEval = () => resolve('exited');
+          });
+          const status = await Promise.race([session.evaluateScript(code), closed]);
+          if (status === 'exited') {
+            // Keep forwarding .Last output until the stream has drained.
+            await sessionClosed;
+            send(socket, response(req.id, { status, exitCode }));
+          } else {
+            send(socket, response(req.id, { status }));
+          }
+        } finally {
+          active = undefined;
+          finishActiveEval = undefined;
+        }
+      });
       queue = task.catch(() => {});
       return void task.catch(e => send(socket, error(req.id, -32603, String(e))));
     }
@@ -82,7 +109,18 @@ export async function runServer(): Promise<number> {
     send(socket, error(req.id, -32601, 'Method not found'));
   };
   try {
-    await session.start(event => { if (event.type === 'stdout' || event.type === 'stderr') active?.({ jsonrpc: '2.0', method: event.type, params: { text: event.text + '\n' } }); if (event.type === 'error') active?.({ jsonrpc: '2.0', method: 'stderr', params: { text: `aranea: ${event.error instanceof Error ? event.error.message : String(event.error)}\n` } }); if (event.type === 'closed') { markSessionClosed(); if (!shutting) void cleanup(); } });
+    await session.start(event => {
+      if (event.type === 'stdout' || event.type === 'stderr') {
+        active?.({ jsonrpc: '2.0', method: event.type, params: { text: event.text + '\n' } });
+      } else if (event.type === 'error') {
+        active?.({ jsonrpc: '2.0', method: 'stderr', params: { text: `aranea: ${event.error instanceof Error ? event.error.message : String(event.error)}\n` } });
+      } else if (event.type === 'closed') {
+        exitCode = event.code ?? 0;
+        markSessionClosed();
+        finishActiveEval?.();
+        if (!shutting) void cleanup();
+      }
+    });
     await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(path, resolve); });
   } catch (cause) {
     // This process may have lost a bind race; leave the winner's socket alone.
@@ -132,7 +170,11 @@ export async function runClient(method: 'eval'|'shutdown', params?: object): Pro
         else {
           settled = true;
           const status = item.result?.status;
-          resolve(status === 'completed' || status === 'shutting_down' ? 0 : 1);
+          if (status === 'exited' && Number.isInteger(item.result.exitCode)) {
+            resolve(item.result.exitCode);
+          } else {
+            resolve(status === 'completed' || status === 'shutting_down' ? 0 : 1);
+          }
           socket.end();
         }
       }
